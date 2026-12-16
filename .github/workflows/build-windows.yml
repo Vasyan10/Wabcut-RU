@@ -43,6 +43,10 @@ jobs:
           $cache = Join-Path $env:RUNNER_TEMP vcpkg-cache
           git clone https://github.com/microsoft/vcpkg $root
           git -C $root checkout $baseline
+          git -C $root archive --format=zip --output="$env:RUNNER_TEMP\dav1d-port.zip" 74f5ea45ca78988784b810ad9bbb148ea7ff76d8 ports/dav1d
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Expand-Archive "$env:RUNNER_TEMP\dav1d-port.zip" "$env:RUNNER_TEMP\dav1d-fix"
+          Copy-Item "$env:RUNNER_TEMP\dav1d-fix\ports\dav1d" "cmake\ports\dav1d" -Recurse
           & "$root\bootstrap-vcpkg.bat" -disableMetrics
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           New-Item -ItemType Directory -Force $cache | Out-Null
@@ -61,6 +65,7 @@ jobs:
         run: |
           $env:WABCUT_QT_DIR = $env:QT_ROOT_DIR
           . ./tools/dev-env.ps1
+          $env:VCPKG_ROOT = Join-Path $env:RUNNER_TEMP vcpkg
           cmake --preset win-msvc -DWABCUT_BUILD_TESTS=OFF -DWABCUT_DEBUG_INFO=OFF -DWABCUT_WARNINGS_AS_ERRORS=OFF
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build --preset win-msvc
@@ -72,6 +77,7 @@ jobs:
         run: |
           $env:WABCUT_QT_DIR = $env:QT_ROOT_DIR
           . ./tools/dev-env.ps1
+          $env:VCPKG_ROOT = Join-Path $env:RUNNER_TEMP vcpkg
           cpack -G ZIP --config build/win-msvc/CPackConfig.cmake
           exit $LASTEXITCODE
 
