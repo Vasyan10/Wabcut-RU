@@ -1,0 +1,83 @@
+name: Build Wabcut RU
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-windows.yml'
+      - 'Wabcut-0.7.0-RU-source.zip'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 345
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Extract source
+        shell: pwsh
+        run: |
+          Expand-Archive Wabcut-0.7.0-RU-source.zip -DestinationPath .
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4.4.1
+        with:
+          version: '6.11.3'
+          host: windows
+          target: desktop
+          arch: win64_msvc2022_64
+          modules: qtshadertools
+          cache: true
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@076e1659807d0b362a3ed684d54c2e9c775eb9c7
+
+      - name: Install vcpkg
+        shell: pwsh
+        working-directory: Wabcut-0.7.0-RU
+        run: |
+          $baseline = (Get-Content vcpkg.json -Raw | ConvertFrom-Json).'builtin-baseline'
+          $root = Join-Path $env:RUNNER_TEMP vcpkg
+          $cache = Join-Path $env:RUNNER_TEMP vcpkg-cache
+          git clone https://github.com/microsoft/vcpkg $root
+          git -C $root checkout $baseline
+          & "$root\bootstrap-vcpkg.bat" -disableMetrics
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force $cache | Out-Null
+          "VCPKG_ROOT=$root" >> $env:GITHUB_ENV
+          "VCPKG_DEFAULT_BINARY_CACHE=$cache" >> $env:GITHUB_ENV
+
+      - name: Cache dependencies
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/vcpkg-cache
+          key: wabcut-windows-${{ hashFiles('Wabcut-0.7.0-RU/vcpkg.json') }}
+
+      - name: Build Wabcut RU
+        shell: pwsh
+        working-directory: Wabcut-0.7.0-RU
+        run: |
+          $env:WABCUT_QT_DIR = $env:QT_ROOT_DIR
+          . ./tools/dev-env.ps1
+          cmake --preset win-msvc -DWABCUT_BUILD_TESTS=OFF -DWABCUT_DEBUG_INFO=OFF -DWABCUT_WARNINGS_AS_ERRORS=OFF
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          cmake --build --preset win-msvc
+          exit $LASTEXITCODE
+
+      - name: Package portable version
+        shell: pwsh
+        working-directory: Wabcut-0.7.0-RU
+        run: |
+          $env:WABCUT_QT_DIR = $env:QT_ROOT_DIR
+          . ./tools/dev-env.ps1
+          cpack -G ZIP --config build/win-msvc/CPackConfig.cmake
+          exit $LASTEXITCODE
+
+      - name: Upload Wabcut RU
+        uses: actions/upload-artifact@v7
+        with:
+          name: Wabcut-RU-Windows-x64
+          path: Wabcut-0.7.0-RU/build/win-msvc/package/*.zip
+          if-no-files-found: error
